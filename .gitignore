@@ -1,0 +1,29 @@
+# ===== 建置產物 =====
+build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.lib
+*.exp
+*.dll
+*.ipdb
+*.iobj
+
+# ===== Visual Studio / MSBuild =====
+.vs/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.tlog/
+*.lastbuildstate
+*.log/
+
+# ===== 編輯器 / 系統 =====
+*.swp
+*~
+.DS_Store
+Thumbs.db
