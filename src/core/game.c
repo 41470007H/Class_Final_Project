@@ -2,6 +2,7 @@
 #include "render.h"
 #include "input.h"
 #include "config.h"
+#include "ui/ui.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -59,6 +60,11 @@ static void game_load_level(GameState *game, int index)
             }
         }
     }
+
+    /* 載入成功：進入 PLAYING 場景。
+     * 修正：原本此處未設定 scene，導致 game_start() 的
+     * 「if (scene != SCENE_MENU)」判斷恆為假，選單按 ENTER 無法開始遊戲。 */
+    game->scene = SCENE_PLAYING;
 }
 
 void game_init(GameState *game)
@@ -168,60 +174,9 @@ void game_handle_key(GameState *game, int vk_code)
     }
 }
 
-/* --- 繪製 --- */
-
-static void draw_center_text(HDC hdc, const char *text, int y, COLORREF color)
-{
-    SIZE sz;
-    HFONT font = CreateFontA(28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             DEFAULT_QUALITY, DEFAULT_PITCH, "Consolas");
-    HFONT old = (HFONT)SelectObject(hdc, font);
-    int prev_bg = SetBkMode(hdc, TRANSPARENT);
-    COLORREF old_color = SetTextColor(hdc, color);
-
-    GetTextExtentPoint32A(hdc, text, (int)strlen(text), &sz);
-    TextOutA(hdc, (WINDOW_WIDTH - sz.cx) / 2, y, text, (int)strlen(text));
-
-    SetTextColor(hdc, old_color);
-    SetBkMode(hdc, prev_bg);
-    SelectObject(hdc, old);
-    DeleteObject(font);
-}
-
-static void draw_hud(HDC hdc, const GameState *game)
-{
-    char buf[128];
-    HFONT font = CreateFontA(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             DEFAULT_QUALITY, DEFAULT_PITCH, "Consolas");
-    HFONT old = (HFONT)SelectObject(hdc, font);
-    int prev_bg = SetBkMode(hdc, TRANSPARENT);
-    COLORREF old_color = SetTextColor(hdc, RGB(255, 255, 255));
-
-    /* HUD 底條 */
-    {
-        RECT hud = { 0, MAZE_ROWS * TILE_SIZE, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH b = CreateSolidBrush(RGB(20, 20, 20));
-        FillRect(hdc, &hud, b);
-        DeleteObject(b);
-    }
-
-    sprintf_s(buf, sizeof(buf), "Level %d / %d   Lives: %d",
-             game->current_level + 1, level_count(), game->lives);
-    TextOutA(hdc, 8, MAZE_ROWS * TILE_SIZE + 6, buf, (int)strlen(buf));
-
-    if (game->effect.type != EFFECT_NONE) {
-        const char *label = (game->effect.type == EFFECT_SPEED_UP) ? "SPEED UP" : "SPEED DOWN";
-        sprintf_s(buf, sizeof(buf), "%s  %.1fs", label, game->effect.remaining);
-        TextOutA(hdc, 8, MAZE_ROWS * TILE_SIZE + 26, buf, (int)strlen(buf));
-    }
-
-    SetTextColor(hdc, old_color);
-    SetBkMode(hdc, prev_bg);
-    SelectObject(hdc, old);
-    DeleteObject(font);
-}
+/* --- 繪製 ---
+ * 場景繪製已移至 src/ui/（ui_draw_* 系列函式）；
+ * 此處只負責清背景、依場景呼叫 UI，並繪製迷宮與佔位主角。 */
 
 void game_render(GameState *game, HDC hdc)
 {
@@ -238,33 +193,27 @@ void game_render(GameState *game, HDC hdc)
 
     switch (game->scene) {
     case SCENE_MENU:
-        draw_center_text(hdc, "PACMAN MAZE", WINDOW_HEIGHT / 2 - 60, RGB(255, 215, 0));
-        draw_center_text(hdc, "Press ENTER to Start", WINDOW_HEIGHT / 2, RGB(255, 255, 255));
-        draw_center_text(hdc, "ESC to Quit", WINDOW_HEIGHT / 2 + 40, RGB(160, 160, 160));
+        ui_draw_menu(hdc);
         break;
 
     case SCENE_PLAYING:
         render_maze(hdc, &game->level);
         /* 佔位主角：黃色方塊 */
         render_block(hdc, game->player_x, game->player_y, (float)TILE_SIZE, RGB(255, 220, 0));
-        draw_hud(hdc, game);
+        ui_draw_hud(hdc, game);
         break;
 
     case SCENE_LEVEL_CLEAR:
         render_maze(hdc, &game->level);
-        draw_center_text(hdc, "LEVEL CLEAR!", WINDOW_HEIGHT / 2 - 20, RGB(0, 255, 0));
-        draw_center_text(hdc, "Press ENTER for next level", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
+        ui_draw_level_clear(hdc);
         break;
 
     case SCENE_GAME_OVER:
-        draw_center_text(hdc, "GAME OVER", WINDOW_HEIGHT / 2 - 20, RGB(255, 0, 0));
-        draw_center_text(hdc, "Press ENTER to return", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
+        ui_draw_game_over(hdc);
         break;
 
     case SCENE_VICTORY:
-        draw_center_text(hdc, "YOU WIN!", WINDOW_HEIGHT / 2 - 20, RGB(255, 215, 0));
-        draw_center_text(hdc, "All 5 levels cleared", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
-        draw_center_text(hdc, "Press ENTER to return", WINDOW_HEIGHT / 2 + 60, RGB(160, 160, 160));
+        ui_draw_victory(hdc);
         break;
     }
 }
