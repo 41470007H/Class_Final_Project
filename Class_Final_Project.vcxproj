@@ -89,6 +89,7 @@
     <ClCompile Include="src\core\item.c" />
     <ClCompile Include="src\core\input.c" />
     <ClCompile Include="src\core\render.c" />
+    <ClCompile Include="src\ui\ui.c" />
     <ClCompile Include="src\levels\level_layouts.c" />
   </ItemGroup>
   <ItemGroup>
@@ -99,6 +100,7 @@
     <ClInclude Include="src\core\item.h" />
     <ClInclude Include="src\core\input.h" />
     <ClInclude Include="src\core\render.h" />
+    <ClInclude Include="src\ui\ui.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
