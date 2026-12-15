@@ -6,37 +6,15 @@
 #include <stdio.h>
 
 /* =====================================================================
- * 核心遊戲邏輯（佔位版本）
- * - 主角以「佔位方塊」呈現，可四向移動、與牆碰撞。
+ * 核心遊戲邏輯
+ * - 主角邏輯已移入 src/player/（player_update / player_render）。
  * - 吃到 K（鑰匙）即過關；五關全破進入 VICTORY。
- * - player-system / enemy-system 團隊接手後可替換主角與怪獸邏輯。
+ * - enemy-system 團隊接手後可替換怪獸邏輯。
  * ===================================================================== */
-
-/* 判斷以像素座標 (x,y)、大小 size 的矩形是否撞上牆壁或越界 */
-static int rect_hits_wall(const LevelData *level, float x, float y, float size)
-{
-    int c0 = (int)(x / TILE_SIZE);
-    int r0 = (int)(y / TILE_SIZE);
-    int c1 = (int)((x + size - 1) / TILE_SIZE);
-    int r1 = (int)((y + size - 1) / TILE_SIZE);
-    int r, c;
-
-    for (r = r0; r <= r1; r++) {
-        for (c = c0; c <= c1; c++) {
-            if (r < 0 || r >= level->rows || c < 0 || c >= level->cols)
-                return 1;
-            if (level->tiles[r][c] == TILE_WALL)
-                return 1;
-        }
-    }
-    return 0;
-}
 
 /* 載入指定關卡並把主角放到 P 起點 */
 static void game_load_level(GameState *game, int index)
 {
-    int r, c;
-
     if (level_load(&game->level, index) != 0) {
         /* 佈局錯誤：直接回到選單，避免當機 */
         game->scene = SCENE_MENU;
@@ -45,20 +23,7 @@ static void game_load_level(GameState *game, int index)
 
     game->current_level = index;
     item_reset(&game->effect);
-
-    /* 尋找主角起點 P */
-    game->player_x = TILE_SIZE;
-    game->player_y = TILE_SIZE;
-    game->player_dir = -1;
-    for (r = 0; r < game->level.rows; r++) {
-        for (c = 0; c < game->level.cols; c++) {
-            if (game->level.tiles[r][c] == TILE_PLAYER_START) {
-                game->player_x = (float)(c * TILE_SIZE);
-                game->player_y = (float)(r * TILE_SIZE);
-                game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
-            }
-        }
-    }
+    player_spawn(&game->player, &game->level);
 }
 
 void game_init(GameState *game)
@@ -82,8 +47,7 @@ static void game_start(GameState *game)
 void game_update(GameState *game, float dt)
 {
     const InputState *in;
-    float speed, dx = 0.0f, dy = 0.0f, nx, ny;
-    int pc, pr;
+    TileType picked;
 
     if (game == NULL)
         return;
@@ -95,45 +59,16 @@ void game_update(GameState *game, float dt)
         return;
 
     in = input_get();
-    if (in->up)    dy -= 1.0f;
-    if (in->down)  dy += 1.0f;
-    if (in->left)  dx -= 1.0f;
-    if (in->right) dx += 1.0f;
 
-    speed = PLAYER_BASE_SPEED * item_speed_multiplier(&game->effect);
+    /* 主角移動、碰撞、拾取（+／- 道具由 player 內部呼叫 item_apply()） */
+    picked = player_update(&game->player, &game->level, in, &game->effect, dt);
 
-    /* 更新方向標記（供佔位繪圖與日後怪獸 AI 參考） */
-    if (dx > 0)      game->player_dir = 3;
-    else if (dx < 0) game->player_dir = 2;
-    else if (dy > 0) game->player_dir = 1;
-    else if (dy < 0) game->player_dir = 0;
-
-    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行 */
-    nx = game->player_x + dx * speed * dt;
-    ny = game->player_y + dy * speed * dt;
-    if (!rect_hits_wall(&game->level, nx, game->player_y, (float)TILE_SIZE))
-        game->player_x = nx;
-    if (!rect_hits_wall(&game->level, game->player_x, ny, (float)TILE_SIZE))
-        game->player_y = ny;
-
-    /* 偵測主角目前所在圖塊 */
-    pc = (int)((game->player_x + TILE_SIZE * 0.5f) / TILE_SIZE);
-    pr = (int)((game->player_y + TILE_SIZE * 0.5f) / TILE_SIZE);
-    if (pc >= 0 && pc < game->level.cols && pr >= 0 && pr < game->level.rows) {
-        TileType t = game->level.tiles[pr][pc];
-        if (t == TILE_KEY) {
-            game->level.tiles[pr][pc] = TILE_EMPTY;
-            if (game->current_level + 1 >= level_count())
-                game->scene = SCENE_VICTORY;
-            else
-                game->scene = SCENE_LEVEL_CLEAR;
-        } else if (t == TILE_SPEED_UP) {
-            item_apply(&game->effect, EFFECT_SPEED_UP, SPEED_UP_DURATION);
-            game->level.tiles[pr][pc] = TILE_EMPTY;
-        } else if (t == TILE_SPEED_DOWN) {
-            item_apply(&game->effect, EFFECT_SPEED_DOWN, SPEED_DOWN_DURATION);
-            game->level.tiles[pr][pc] = TILE_EMPTY;
-        }
+    /* 吃到鑰匙：過關或全破（場景切換屬 game 層職責） */
+    if (picked == TILE_KEY) {
+        if (game->current_level + 1 >= level_count())
+            game->scene = SCENE_VICTORY;
+        else
+            game->scene = SCENE_LEVEL_CLEAR;
     }
 }
 
@@ -245,8 +180,7 @@ void game_render(GameState *game, HDC hdc)
 
     case SCENE_PLAYING:
         render_maze(hdc, &game->level);
-        /* 佔位主角：黃色方塊 */
-        render_block(hdc, game->player_x, game->player_y, (float)TILE_SIZE, RGB(255, 220, 0));
+        player_render(&game->player, hdc);
         draw_hud(hdc, game);
         break;
 
