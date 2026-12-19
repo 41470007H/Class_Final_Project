@@ -5,6 +5,10 @@
 #include <string.h>
 #include <stdio.h>
 
+/* 主角碰撞盒每邊縮進像素：碰撞盒略小於圖塊，預留通道容錯，
+ * 避免通過 1 格寬出入口／窄通道時因微小偏移卡牆（代價：貼牆時視覺輕微重疊）。 */
+#define PLAYER_HITBOX_INSET 4.0f
+
 /* =====================================================================
  * 核心遊戲邏輯（佔位版本）
  * - 主角以吃豆人造型繪製（render_player），可四向移動、與牆碰撞。
@@ -115,13 +119,22 @@ void game_update(GameState *game, float dt)
     else if (dy > 0) game->player_dir = 1;
     else if (dy < 0) game->player_dir = 0;
 
-    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行 */
-    nx = game->player_x + dx * speed * dt;
-    ny = game->player_y + dy * speed * dt;
-    if (!rect_hits_wall(&game->level, nx, game->player_y, (float)TILE_SIZE))
-        game->player_x = nx;
-    if (!rect_hits_wall(&game->level, game->player_x, ny, (float)TILE_SIZE))
-        game->player_y = ny;
+    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行。
+     * 碰撞盒使用「縮進後」的矩形（每邊內縮 PLAYER_HITBOX_INSET），
+     * 讓主角在 1 格寬通道／出入口保有容錯，不會因微小偏移卡牆。 */
+    {
+        float hit_size = (float)TILE_SIZE - 2.0f * PLAYER_HITBOX_INSET;
+        nx = game->player_x + dx * speed * dt;
+        ny = game->player_y + dy * speed * dt;
+        if (!rect_hits_wall(&game->level,
+                            nx + PLAYER_HITBOX_INSET,
+                            game->player_y + PLAYER_HITBOX_INSET, hit_size))
+            game->player_x = nx;
+        if (!rect_hits_wall(&game->level,
+                            game->player_x + PLAYER_HITBOX_INSET,
+                            ny + PLAYER_HITBOX_INSET, hit_size))
+            game->player_y = ny;
+    }
 
     /* 偵測主角目前所在圖塊 */
     pc = (int)((game->player_x + TILE_SIZE * 0.5f) / TILE_SIZE);
