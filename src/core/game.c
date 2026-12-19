@@ -9,10 +9,10 @@
 /* =====================================================================
  * 核心遊戲邏輯
  * - 主角邏輯已移入 src/player/（player_update / player_render）。
- * - 怪獸以 Ghost 造型繪製（render_enemy），目前為佔位靜止狀態。
+ * - 怪獸邏輯已移入 src/enemies/（enemy_update / enemy_hits_player），
+ *   以 tile 座標移動；命中主角中心點所在圖塊即扣命並重開本關。
  * - 兩段式過關：先吃 K（鑰匙）解鎖，再走到 D（目的地）才過關；
  *   五關全破進入 VICTORY。
- * - enemy-system 團隊接手後可替換怪獸邏輯。
  * ===================================================================== */
 
 /* 載入指定關卡並把主角放到 P 起點 */
@@ -33,17 +33,19 @@ static void game_load_level(GameState *game, int index)
     /* 主角起點：由 player_spawn 尋找 P 並轉為空地 */
     player_spawn(&game->player, &game->level);
 
-    /* 怪獸起點：尋找 E 並轉為空地（佔位狀態，待 enemy-system 接手） */
-    game->enemy_x = TILE_SIZE;
-    game->enemy_y = TILE_SIZE;
-    for (r = 0; r < game->level.rows; r++) {
-        for (c = 0; c < game->level.cols; c++) {
-            if (game->level.tiles[r][c] == TILE_ENEMY_START) {
-                game->enemy_x = (float)(c * TILE_SIZE);
-                game->enemy_y = (float)(r * TILE_SIZE);
-                game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+    /* 怪獸起點：尋找 E 並生成怪獸（起點標記轉為空地） */
+    {
+        int er = -1, ec = -1;
+        for (r = 0; r < game->level.rows; r++) {
+            for (c = 0; c < game->level.cols; c++) {
+                if (game->level.tiles[r][c] == TILE_ENEMY_START) {
+                    er = r;
+                    ec = c;
+                    game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+                }
             }
         }
+        enemy_spawn(&game->enemy, ec, er); /* level_load 已保證恰有 1 個 E */
     }
 
     /* 載入成功：進入 PLAYING 場景。
@@ -100,6 +102,25 @@ void game_update(GameState *game, float dt)
             game->scene = SCENE_VICTORY;
         else
             game->scene = SCENE_LEVEL_CLEAR;
+    }
+
+    /* 怪獸 AI 更新與命中判定（場景已於上方跳轉時不再更新） */
+    if (game->scene == SCENE_PLAYING) {
+        /* 主角中心點所在圖塊（與 player.c 的碰撞中心一致） */
+        int ptx = (int)((game->player.x + TILE_SIZE * 0.5f) / TILE_SIZE);
+        int pty = (int)((game->player.y + TILE_SIZE * 0.5f) / TILE_SIZE);
+
+        enemy_update(&game->enemy, &game->level, ptx, pty, dt);
+
+        if (enemy_hits_player(&game->enemy, ptx, pty)) {
+            game->lives--;
+            if (game->lives <= 0) {
+                game->scene = SCENE_GAME_OVER;
+            } else {
+                /* 被命中處置：重載本關（重置主角、怪獸、道具與 key_collected） */
+                game_load_level(game, game->current_level);
+            }
+        }
     }
 }
 
@@ -160,8 +181,9 @@ void game_render(GameState *game, HDC hdc)
         render_maze(hdc, &game->level);
         /* 主角：吃豆人造型（邏輯與繪製見 src/player/） */
         player_render(&game->player, hdc);
-        /* 怪獸：Ghost 造型（佔位繪圖，無 AI 移動） */
-        render_enemy(hdc, game->enemy_x, game->enemy_y, (float)TILE_SIZE);
+        /* 怪獸：Ghost 造型（tile 座標轉像素，AI 邏輯見 src/enemies/） */
+        render_enemy(hdc, (float)(game->enemy.x * TILE_SIZE),
+                     (float)(game->enemy.y * TILE_SIZE), (float)TILE_SIZE);
         ui_draw_hud(hdc, game);
         break;
 

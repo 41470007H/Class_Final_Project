@@ -5,6 +5,7 @@
 #include "level.h"
 #include "item.h"
 #include "player/player.h"
+#include "enemies/enemy.h"
 
 /* 遊戲場景 */
 typedef enum {
@@ -23,9 +24,7 @@ typedef struct {
     ActiveEffect effect;             /* 目前道具效果 */
     Player player;                   /* 主角狀態（邏輯見 src/player/） */
     int key_collected;               /* 本關是否已拾取 K（1=已解鎖目的地） */
-    /* --- 佔位用的怪獸狀態（enemy-system 團隊接手後可移入 src/enemy/） --- */
-    float enemy_x;                   /* 像素座標（左上角） */
-    float enemy_y;
+    Enemy enemy;                     /* 怪獸狀態（邏輯見 src/enemies/） */
 } GameState;
 
 /* 初始化遊戲狀態（呼叫於遊戲啟動時） */
