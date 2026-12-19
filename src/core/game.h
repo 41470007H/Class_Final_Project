@@ -7,6 +7,18 @@
 #include "player/player.h"
 #include "enemies/enemy.h"
 
+/* 怪物生成保護機制（移植自 origin/fix/enemy-spawn-safety）：
+ * - 關卡載入後不立即生成怪物，等待 3～5 秒的隨機延遲才生成第一批怪物。
+ * - 生成時檢查與玩家目前位置的距離：設計生成點 'E' 若距離玩家
+ *   不足 ENEMY_SAFE_SPAWN_DISTANCE，則隨機重選可行走圖塊，
+ *   直到符合安全距離為止。
+ * - 隨機重選超過 ENEMY_SPAWN_MAX_RETRIES 次時，退化為離玩家最遠的
+ *   可行走圖塊，確保小型關卡也能正常生成（不會無限迴圈）。 */
+#define ENEMY_SPAWN_DELAY_MIN_SECONDS 3.0f
+#define ENEMY_SPAWN_DELAY_MAX_SECONDS 5.0f
+#define ENEMY_SAFE_SPAWN_DISTANCE 6    /* 切比雪夫距離（tile 單位）；大於追擊視線範圍 5 */
+#define ENEMY_SPAWN_MAX_RETRIES 100
+
 /* 遊戲場景 */
 typedef enum {
     SCENE_MENU = 0,      /* 主選單（按 Enter 開始） */
@@ -25,6 +37,10 @@ typedef struct {
     Player player;                   /* 主角狀態（邏輯見 src/player/） */
     int key_collected;               /* 本關是否已拾取 K（1=已解鎖目的地） */
     Enemy enemy;                     /* 怪獸狀態（邏輯見 src/enemies/） */
+    int enemy_start_x;               /* 設計生成點（'E' 圖塊）x 座標（tile 單位） */
+    int enemy_start_y;               /* 設計生成點（'E' 圖塊）y 座標（tile 單位） */
+    float spawn_timer;               /* 距離怪物生成的剩餘秒數倒數（依 dt 遞減） */
+    int enemy_spawned;               /* 怪物是否已生成（1=已生成） */
 } GameState;
 
 /* 初始化遊戲狀態（呼叫於遊戲啟動時） */

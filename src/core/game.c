@@ -5,6 +5,7 @@
 #include "ui/ui.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 /* =====================================================================
  * 核心遊戲邏輯
@@ -13,7 +14,100 @@
  *   以 tile 座標移動；命中主角中心點所在圖塊即扣命並重開本關。
  * - 兩段式過關：先吃 K（鑰匙）解鎖，再走到 D（目的地）才過關；
  *   五關全破進入 VICTORY。
+ * - 怪物生成保護機制（移植自 origin/fix/enemy-spawn-safety）：
+ *   載入後延遲 3～5 秒才生成怪物，且生成位置須與玩家保持安全距離。
  * ===================================================================== */
+
+/* =====================================================================
+ * 怪物生成保護機制
+ * - 載入後不立即生成怪物，先等待 3～5 秒的隨機延遲，給予玩家準備時間。
+ * - 生成時優先使用設計生成點 'E'（保留關卡設計意圖）；若 'E' 與玩家
+ *   目前位置的距離不足 ENEMY_SAFE_SPAWN_DISTANCE，則隨機重選可行走
+ *   圖塊，直到符合安全距離為止。
+ * - 隨機重選超過 ENEMY_SPAWN_MAX_RETRIES 次時，退化為離玩家最遠的
+ *   可行走圖塊，確保小型關卡也能正常生成（不會無限迴圈）。
+ * ===================================================================== */
+
+/* 圖塊是否可行走（與 enemy.c 的判定一致：非 TILE_WALL 皆可走） */
+static bool tile_walkable(const LevelData *level, int x, int y)
+{
+    if (level == NULL || x < 0 || y < 0 || y >= level->rows || x >= level->cols) {
+        return false;
+    }
+    return level->tiles[y][x] != TILE_WALL;
+}
+
+static int chebyshev_distance(int ax, int ay, int bx, int by)
+{
+    int dx = abs(ax - bx);
+    int dy = abs(ay - by);
+    return dx > dy ? dx : dy;
+}
+
+/* 隨機數種子：只初始化一次（生成延遲也用到 rand()，
+ * 時序早於 enemy.c 首次 enemy_spawn 的種子初始化） */
+static void ensure_seeded(void)
+{
+    static bool seeded = false;
+    if (!seeded) {
+        srand((unsigned)GetTickCount());
+        seeded = true;
+    }
+}
+
+/*
+ * 以安全位置生成怪物（玩家目前所在圖塊為 (ptx, pty)）：
+ * 1. 設計生成點 'E' 符合安全距離 → 直接生成（保留關卡設計）；
+ * 2. 否則隨機重選可行走圖塊，直到符合安全距離；
+ * 3. 隨機重選耗盡 → 退化為離玩家最遠的可行走圖塊。
+ */
+static void spawn_enemy_safely(GameState *game, int ptx, int pty)
+{
+    int i;
+
+    /* 1. 設計生成點已足夠安全 */
+    if (chebyshev_distance(game->enemy_start_x, game->enemy_start_y,
+                           ptx, pty) >= ENEMY_SAFE_SPAWN_DISTANCE) {
+        enemy_spawn(&game->enemy, game->enemy_start_x, game->enemy_start_y);
+        return;
+    }
+
+    /* 2. 隨機重選生成位置，直到符合安全距離 */
+    for (i = 0; i < ENEMY_SPAWN_MAX_RETRIES; i++) {
+        int rx = rand() % game->level.cols;
+        int ry = rand() % game->level.rows;
+        if (tile_walkable(&game->level, rx, ry) &&
+            chebyshev_distance(rx, ry, ptx, pty) >= ENEMY_SAFE_SPAWN_DISTANCE) {
+            enemy_spawn(&game->enemy, rx, ry);
+            return;
+        }
+    }
+
+    /* 3. 後備：離玩家最遠的可行走圖塊（小型關卡保底） */
+    {
+        int best_x = -1, best_y = -1, best_dist = -1;
+        int r, c;
+        for (r = 0; r < game->level.rows; r++) {
+            for (c = 0; c < game->level.cols; c++) {
+                int dist;
+                if (!tile_walkable(&game->level, c, r)) {
+                    continue;
+                }
+                dist = chebyshev_distance(c, r, ptx, pty);
+                if (dist > best_dist) {
+                    best_dist = dist;
+                    best_x = c;
+                    best_y = r;
+                }
+            }
+        }
+        if (best_x >= 0) {
+            enemy_spawn(&game->enemy, best_x, best_y);
+        }
+        /* 'P' 與 'E' 皆為可行走圖塊，正常關卡必有結果；
+         * 若真的找不到任何可行走圖塊，則維持未生成狀態。 */
+    }
+}
 
 /* 載入指定關卡並把主角放到 P 起點 */
 static void game_load_level(GameState *game, int index)
@@ -33,7 +127,8 @@ static void game_load_level(GameState *game, int index)
     /* 主角起點：由 player_spawn 尋找 P 並轉為空地 */
     player_spawn(&game->player, &game->level);
 
-    /* 怪獸起點：尋找 E 並生成怪獸（起點標記轉為空地） */
+    /* 怪物生成點：掃描設計生成點 'E'（起點標記轉為空地）並記錄座標；
+     * 實際生成延後到 game_update() 的生成倒數結束時執行（生成保護機制） */
     {
         int er = -1, ec = -1;
         for (r = 0; r < game->level.rows; r++) {
@@ -45,8 +140,21 @@ static void game_load_level(GameState *game, int index)
                 }
             }
         }
-        enemy_spawn(&game->enemy, ec, er); /* level_load 已保證恰有 1 個 E */
+        game->enemy_start_x = ec; /* level_load 已保證恰有 1 個 E */
+        game->enemy_start_y = er;
     }
+
+    /* 生成延遲：隨機 3～5 秒，每次載入／重新開始都會重新計算，
+     * 給予玩家準備時間；倒數結束前怪物不會生成 */
+    ensure_seeded();
+    game->enemy.active = false;
+    game->enemy_spawned = 0;
+    game->spawn_timer =
+        ENEMY_SPAWN_DELAY_MIN_SECONDS +
+        (float)(rand() %
+                ((int)((ENEMY_SPAWN_DELAY_MAX_SECONDS -
+                        ENEMY_SPAWN_DELAY_MIN_SECONDS) * 100.0f) + 1)) /
+        100.0f;
 
     /* 載入成功：進入 PLAYING 場景。
      * 修正：原本此處未設定 scene，導致 game_start() 的
@@ -109,6 +217,16 @@ void game_update(GameState *game, float dt)
         /* 主角中心點所在圖塊（與 player.c 的碰撞中心一致） */
         int ptx = (int)((game->player.x + TILE_SIZE * 0.5f) / TILE_SIZE);
         int pty = (int)((game->player.y + TILE_SIZE * 0.5f) / TILE_SIZE);
+
+        /* 生成延遲倒數：等待 3～5 秒後才生成第一批怪物（生成保護機制）；
+         * 尚未生成時 enemy_update 內部會因 active=false 跳過 */
+        if (!game->enemy_spawned) {
+            game->spawn_timer -= dt;
+            if (game->spawn_timer <= 0.0f) {
+                spawn_enemy_safely(game, ptx, pty);
+                game->enemy_spawned = 1;
+            }
+        }
 
         enemy_update(&game->enemy, &game->level, ptx, pty, dt);
 
@@ -181,9 +299,12 @@ void game_render(GameState *game, HDC hdc)
         render_maze(hdc, &game->level);
         /* 主角：吃豆人造型（邏輯與繪製見 src/player/） */
         player_render(&game->player, hdc);
-        /* 怪獸：Ghost 造型（tile 座標轉像素，AI 邏輯見 src/enemies/） */
-        render_enemy(hdc, (float)(game->enemy.x * TILE_SIZE),
-                     (float)(game->enemy.y * TILE_SIZE), (float)TILE_SIZE);
+        /* 怪獸：Ghost 造型（tile 座標轉像素，AI 邏輯見 src/enemies/）；
+         * 生成延遲期間（active=false）不繪製 */
+        if (game->enemy.active) {
+            render_enemy(hdc, (float)(game->enemy.x * TILE_SIZE),
+                         (float)(game->enemy.y * TILE_SIZE), (float)TILE_SIZE);
+        }
         ui_draw_hud(hdc, game);
         break;
 
