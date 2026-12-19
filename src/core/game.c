@@ -7,7 +7,8 @@
 
 /* =====================================================================
  * 核心遊戲邏輯（佔位版本）
- * - 主角以「佔位方塊」呈現，可四向移動、與牆碰撞。
+ * - 主角以吃豆人造型繪製（render_player），可四向移動、與牆碰撞。
+ * - 怪獸以 Ghost 造型繪製（render_enemy），目前為佔位靜止狀態。
  * - 吃到 K（鑰匙）即過關；五關全破進入 VICTORY。
  * - player-system / enemy-system 團隊接手後可替換主角與怪獸邏輯。
  * ===================================================================== */
@@ -46,15 +47,21 @@ static void game_load_level(GameState *game, int index)
     game->current_level = index;
     item_reset(&game->effect);
 
-    /* 尋找主角起點 P */
+    /* 尋找主角起點 P 與怪獸起點 E */
     game->player_x = TILE_SIZE;
     game->player_y = TILE_SIZE;
     game->player_dir = -1;
+    game->enemy_x = TILE_SIZE;
+    game->enemy_y = TILE_SIZE;
     for (r = 0; r < game->level.rows; r++) {
         for (c = 0; c < game->level.cols; c++) {
             if (game->level.tiles[r][c] == TILE_PLAYER_START) {
                 game->player_x = (float)(c * TILE_SIZE);
                 game->player_y = (float)(r * TILE_SIZE);
+                game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+            } else if (game->level.tiles[r][c] == TILE_ENEMY_START) {
+                game->enemy_x = (float)(c * TILE_SIZE);
+                game->enemy_y = (float)(r * TILE_SIZE);
                 game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
             }
         }
@@ -245,8 +252,11 @@ void game_render(GameState *game, HDC hdc)
 
     case SCENE_PLAYING:
         render_maze(hdc, &game->level);
-        /* 佔位主角：黃色方塊 */
-        render_block(hdc, game->player_x, game->player_y, (float)TILE_SIZE, RGB(255, 220, 0));
+        /* 主角：吃豆人造型（依移動方向張口） */
+        render_player(hdc, game->player_x, game->player_y, (float)TILE_SIZE,
+                      (int)game->player_dir);
+        /* 怪獸：Ghost 造型（佔位繪圖，無 AI 移動） */
+        render_enemy(hdc, game->enemy_x, game->enemy_y, (float)TILE_SIZE);
         draw_hud(hdc, game);
         break;
 

@@ -20,7 +20,13 @@ void render_tile(HDC hdc, TileType tile, int px, int py);
 /* 繪製整個迷宮 */
 void render_maze(HDC hdc, const LevelData *level);
 
-/* 繪製一個實心方塊（主角／怪獸的佔位繪圖） */
+/* 繪製一個實心方塊（保留給 ui-system 等模組使用） */
 void render_block(HDC hdc, float x, float y, float size, COLORREF color);
+
+/* 繪製主角（吃豆人造型；dir：0 上 1 下 2 左 3 右，-1 靜止朝右） */
+void render_player(HDC hdc, float x, float y, float size, int dir);
+
+/* 繪製怪獸（Ghost 造型） */
+void render_enemy(HDC hdc, float x, float y, float size);
 
 #endif /* RENDER_H */
