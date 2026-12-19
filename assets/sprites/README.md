@@ -4,8 +4,11 @@
 > 擁有目錄：`assets/sprites/`
 
 ## 任務
-- 準備主角、2 隻怪獸、圖塊（牆／空地／鑰匙／道具）的素材。
-- 目前主角與怪獸以**佔位方塊**呈現（`render_block()`），圖塊以色塊呈現（`render_tile()`）。
+- 準備主角、1 隻怪獸、圖塊（牆／空地／鑰匙／道具）的素材。
+- **實作方式：GDI 繪圖指令**（零外部相依，不使用圖片檔）。
+  - 主角：`render_player()`（吃豆人造型，依移動方向張口）— `src/core/render.c`
+  - 怪獸：`render_enemy()`（Ghost 造型）— `src/core/render.c`
+  - 圖塊：`render_tile()`（磚牆、鑰匙、加速閃電、減速箭頭）— `src/core/render.c`
 
 ## 素材格式建議
 - 由於使用 GDI，建議使用 **點陣圖（.bmp）** 或 **圖示（.ico）**，

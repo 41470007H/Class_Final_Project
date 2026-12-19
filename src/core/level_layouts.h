@@ -15,7 +15,7 @@
  *   +  加速道具
  *   -  減速道具
  *   P  主角起點（每關恰好 1 個）
- *   E  怪獸起點（每關恰好 2 個）
+ *   E  怪獸起點（每關恰好 1 個）
  */
 extern const char *const *g_level_layouts[];
 extern const int g_level_layout_count;
