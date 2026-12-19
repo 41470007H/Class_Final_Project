@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "level.h"
 #include "item.h"
+#include "player/player.h"
 
 /* 遊戲場景 */
 typedef enum {
@@ -20,10 +21,7 @@ typedef struct {
     int lives;                       /* 剩餘生命 */
     LevelData level;                 /* 目前關卡資料 */
     ActiveEffect effect;             /* 目前道具效果 */
-    /* --- 佔位用的主角狀態（player-system 團隊接手後可移入 src/player/） --- */
-    float player_x;                  /* 像素座標（左上角） */
-    float player_y;
-    float player_dir;                /* 目前移動方向：0 上 1 下 2 左 3 右，-1 靜止 */
+    Player player;                   /* 主角狀態（邏輯見 src/player/） */
     /* --- 佔位用的怪獸狀態（enemy-system 團隊接手後可移入 src/enemy/） --- */
     float enemy_x;                   /* 像素座標（左上角） */
     float enemy_y;
