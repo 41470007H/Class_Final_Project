@@ -27,7 +27,7 @@
 | `src/main.c` | `feat/core-framework`（組長） | 視窗進入點與遊戲迴圈 |
 | `src/levels/level_layouts.c` | `feat/level-design` | 5 關迷宮佈局資料 |
 | `src/player/` | `feat/player-system` | 主角移動、碰撞、動畫（目前為 core 佔位） |
-| `src/enemies/` | `feat/enemy-system` | 2 隻迷宮怪獸 AI（目前尚未實作） |
+| `src/enemies/` | `feat/enemy-system` | 1 隻迷宮怪獸 AI（目前尚未實作） |
 | `src/ui/` | `feat/ui-system` | HUD、選單、文字繪製（目前為 core 佔位） |
 | `assets/sprites/` | `feat/art-assets` | 主角／怪獸／圖塊素材 |
 | `Class_Final_Project.sln` / `.vcxproj` | `feat/core-framework`（組長） | 專案檔；新增 .c/.h 需同步加入 |

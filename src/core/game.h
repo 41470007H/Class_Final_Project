@@ -24,6 +24,9 @@ typedef struct {
     float player_x;                  /* 像素座標（左上角） */
     float player_y;
     float player_dir;                /* 目前移動方向：0 上 1 下 2 左 3 右，-1 靜止 */
+    /* --- 佔位用的怪獸狀態（enemy-system 團隊接手後可移入 src/enemy/） --- */
+    float enemy_x;                   /* 像素座標（左上角） */
+    float enemy_y;
 } GameState;
 
 /* 初始化遊戲狀態（呼叫於遊戲啟動時） */

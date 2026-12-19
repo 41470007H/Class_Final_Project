@@ -1,5 +1,5 @@
 # Validate maze layouts in level_layouts.c
-# Checks: each level has 19 rows, each row is 21 chars, each level has exactly 1 P, 1 K, 2 E
+# Checks: each level has 19 rows, each row is 21 chars, each level has exactly 1 P, 1 K, 1 E
 $ErrorActionPreference = "Stop"
 $file = Join-Path $PSScriptRoot "..\src\levels\level_layouts.c"
 $content = Get-Content $file -Raw
@@ -28,7 +28,7 @@ foreach ($m in $levelMatches) {
     }
     if ($pCount -ne 1) { $issues += "P count = $pCount (expected 1)" }
     if ($kCount -ne 1) { $issues += "K count = $kCount (expected 1)" }
-    if ($eCount -ne 2) { $issues += "E count = $eCount (expected 2)" }
+    if ($eCount -ne 1) { $issues += "E count = $eCount (expected 1)" }
 
     if ($issues.Count -eq 0) {
         Write-Host "Level $levelNum : OK"
