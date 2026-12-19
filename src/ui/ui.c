@@ -109,6 +109,16 @@ void ui_draw_hud(HDC hdc, const GameState *game)
               game->current_level + 1, level_count());
     ui_text_at(hdc, buf, 8, HUD_TOP + 6, font, RGB(255, 255, 255));
 
+    /* 中間：鑰匙狀態（兩段式過關：先取得 K 解鎖，再前往 D） */
+    {
+        const char *label = game->key_collected
+                              ? "KEY OK -> Reach D"
+                              : "Find key (K)";
+        COLORREF color = game->key_collected
+                           ? RGB(0, 255, 120) : RGB(150, 150, 150);
+        ui_text_at(hdc, label, 140, HUD_TOP + 6, font, color);
+    }
+
     /* 右側：生命（以黃色小方塊呈現，前置 "Lives" 文字） */
     {
         const char *label = "Lives";

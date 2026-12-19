@@ -2,6 +2,11 @@
 #include "core/config.h"
 #include "core/render.h"
 
+/* 主角碰撞盒每邊縮進像素：碰撞盒略小於圖塊，預留通道容錯，
+ * 避免通過 1 格寬出入口／窄通道時因微小偏移卡牆（代價：貼牆時視覺輕微重疊）。
+ * （原為 game.c 的 doorway-stuck 修正，主角邏輯移入本檔後隨之移植。） */
+#define PLAYER_HITBOX_INSET 4.0f
+
 /* =====================================================================
  * 主角邏輯：移動、碰撞、拾取與動畫計時。
  * 自 src/core/game.c 的佔位方塊邏輯接手而來。
@@ -77,13 +82,22 @@ TileType player_update(Player *p, LevelData *level,
     else if (dy > 0) p->dir = PLAYER_DIR_DOWN;
     else if (dy < 0) p->dir = PLAYER_DIR_UP;
 
-    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行 */
-    nx = p->x + dx * speed * dt;
-    ny = p->y + dy * speed * dt;
-    if (!rect_hits_wall(level, nx, p->y, (float)TILE_SIZE))
-        p->x = nx;
-    if (!rect_hits_wall(level, p->x, ny, (float)TILE_SIZE))
-        p->y = ny;
+    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行。
+     * 碰撞盒使用「縮進後」的矩形（每邊內縮 PLAYER_HITBOX_INSET），
+     * 讓主角在 1 格寬通道／出入口保有容錯，不會因微小偏移卡牆。 */
+    {
+        float hit_size = (float)TILE_SIZE - 2.0f * PLAYER_HITBOX_INSET;
+        nx = p->x + dx * speed * dt;
+        ny = p->y + dy * speed * dt;
+        if (!rect_hits_wall(level,
+                            nx + PLAYER_HITBOX_INSET,
+                            p->y + PLAYER_HITBOX_INSET, hit_size))
+            p->x = nx;
+        if (!rect_hits_wall(level,
+                            p->x + PLAYER_HITBOX_INSET,
+                            ny + PLAYER_HITBOX_INSET, hit_size))
+            p->y = ny;
+    }
 
     /* 動畫計時：移動時累加，每 0.15 秒切換一格（日後換成 sprite 幀） */
     if (dx != 0.0f || dy != 0.0f) {
@@ -112,6 +126,10 @@ TileType player_update(Player *p, LevelData *level,
             item_apply(effect, EFFECT_SPEED_DOWN, SPEED_DOWN_DURATION);
             level->tiles[pr][pc] = TILE_EMPTY;
             picked = TILE_SPEED_DOWN;
+        } else if (t == TILE_DESTINATION) {
+            /* 目的地：不移除圖塊（未持鑰匙時走上去不觸發，
+             * 持鑰匙後可重複踩上去；是否過關由 game 層以 key_collected 把關） */
+            picked = TILE_DESTINATION;
         }
     }
 
@@ -120,6 +138,6 @@ TileType player_update(Player *p, LevelData *level,
 
 void player_render(const Player *p, HDC hdc)
 {
-    /* 佔位繪圖：黃色方塊（日後替換為 sprite 動畫） */
-    render_block(hdc, p->x, p->y, (float)TILE_SIZE, RGB(255, 220, 0));
+    /* 吃豆人造型（依移動方向張口）；PlayerDir 數值與 render_player 方向參數一致 */
+    render_player(hdc, p->x, p->y, (float)TILE_SIZE, (int)p->dir);
 }

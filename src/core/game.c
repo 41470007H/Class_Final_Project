@@ -10,7 +10,8 @@
  * 核心遊戲邏輯
  * - 主角邏輯已移入 src/player/（player_update / player_render）。
  * - 怪獸以 Ghost 造型繪製（render_enemy），目前為佔位靜止狀態。
- * - 吃到 K（鑰匙）即過關；五關全破進入 VICTORY。
+ * - 兩段式過關：先吃 K（鑰匙）解鎖，再走到 D（目的地）才過關；
+ *   五關全破進入 VICTORY。
  * - enemy-system 團隊接手後可替換怪獸邏輯。
  * ===================================================================== */
 
@@ -27,6 +28,7 @@ static void game_load_level(GameState *game, int index)
 
     game->current_level = index;
     item_reset(&game->effect);
+    game->key_collected = 0;
 
     /* 主角起點：由 player_spawn 尋找 P 並轉為空地 */
     player_spawn(&game->player, &game->level);
@@ -87,8 +89,13 @@ void game_update(GameState *game, float dt)
     /* 主角移動、碰撞、拾取（+／- 道具由 player 內部呼叫 item_apply()） */
     picked = player_update(&game->player, &game->level, in, &game->effect, dt);
 
-    /* 吃到鑰匙：過關或全破（場景切換屬 game 層職責） */
+    /* 兩段式過關判定（場景切換屬 game 層職責）：
+     * - 吃到 K：只標記已解鎖，不切換場景。
+     * - 已解鎖後走到 D：過關或全破。 */
     if (picked == TILE_KEY) {
+        game->key_collected = 1;
+    }
+    else if (picked == TILE_DESTINATION && game->key_collected) {
         if (game->current_level + 1 >= level_count())
             game->scene = SCENE_VICTORY;
         else

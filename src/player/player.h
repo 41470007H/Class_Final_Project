@@ -41,14 +41,16 @@ void player_spawn(Player *p, LevelData *level);
  * 軸向分離碰撞（先 X 後 Y，可沿牆滑行）、拾取圖塊與動畫計時。
  *
  * 回傳本幀拾取到的圖塊類型（TILE_EMPTY 表示未拾取）：
- * - TILE_KEY        ：已清除該圖塊，由 game 層決定過關／勝利場景。
+ * - TILE_KEY        ：已清除該圖塊，由 game 層標記 key_collected。
  * - TILE_SPEED_UP / TILE_SPEED_DOWN：已呼叫 item_apply() 套用效果並清除圖塊。
+ * - TILE_DESTINATION：踩在目的地上（圖塊保留，不清除）；
+ *   是否過關由 game 層以 key_collected 決定。
  *
  * effect 不可為 NULL（內部會使用 item_apply / item_speed_multiplier）。 */
 TileType player_update(Player *p, LevelData *level,
                        const InputState *in, ActiveEffect *effect, float dt);
 
-/* 繪製主角（目前為黃色佔位方塊；日後可換成 sprite 動畫） */
+/* 繪製主角（吃豆人造型，依移動方向張口） */
 void player_render(const Player *p, HDC hdc);
 
 #endif /* PLAYER_H */

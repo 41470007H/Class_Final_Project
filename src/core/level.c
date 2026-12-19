@@ -13,6 +13,7 @@ static TileType char_to_tile(char c)
     case '-': return TILE_SPEED_DOWN;
     case 'P': return TILE_PLAYER_START;
     case 'E': return TILE_ENEMY_START;
+    case 'D': return TILE_DESTINATION;
     default:  return TILE_EMPTY;
     }
 }
@@ -25,7 +26,7 @@ int level_count(void)
 int level_load(LevelData *out, int level_index)
 {
     int r, c;
-    int key_count = 0, player_count = 0, enemy_count = 0;
+    int key_count = 0, player_count = 0, enemy_count = 0, dest_count = 0;
     const char *const *layout;
 
     if (out == NULL || level_index < 0 || level_index >= g_level_layout_count)
@@ -48,12 +49,13 @@ int level_load(LevelData *out, int level_index)
             if (t == TILE_KEY) key_count++;
             else if (t == TILE_PLAYER_START) player_count++;
             else if (t == TILE_ENEMY_START) enemy_count++;
+            else if (t == TILE_DESTINATION) dest_count++;
             out->tiles[r][c] = t;
         }
     }
 
-    /* 驗證：每關恰好 1 把鑰匙、1 個主角起點、1 個怪獸起點 */
-    if (key_count != 1 || player_count != 1 || enemy_count != 1)
+    /* 驗證：每關恰好 1 把鑰匙、1 個主角起點、1 個怪獸起點、1 個目的地 */
+    if (key_count != 1 || player_count != 1 || enemy_count != 1 || dest_count != 1)
         return -1;
 
     return 0;

@@ -268,6 +268,32 @@ void render_tile(HDC hdc, TileType tile, int px, int py)
         return;
     }
 
+    case TILE_DESTINATION: {
+        /* 黑底 + 綠色出口門 + 綠框（兩段式過關目標） */
+        brush = CreateSolidBrush(RGB(0, 255, 120));
+        if (brush == NULL) return;
+        rect.left = px; rect.top = py;
+        rect.right = px + TILE_SIZE; rect.bottom = py + TILE_SIZE;
+        FillRect(hdc, &rect, brush);
+        DeleteObject(brush);
+
+        brush = CreateSolidBrush(RGB(0, 0, 0));
+        if (brush == NULL) return;
+        fill_tile_rect(hdc, brush, px, py, 0.06f, 0.06f, 0.94f, 0.94f);
+        DeleteObject(brush);
+
+        brush = CreateSolidBrush(RGB(0, 255, 120));
+        if (brush == NULL) return;
+        /* 門框：左、右、上三邊 */
+        fill_tile_rect(hdc, brush, px, py, 0.22f, 0.12f, 0.32f, 0.88f);
+        fill_tile_rect(hdc, brush, px, py, 0.68f, 0.12f, 0.78f, 0.88f);
+        fill_tile_rect(hdc, brush, px, py, 0.22f, 0.12f, 0.78f, 0.22f);
+        /* 門把 */
+        fill_tile_rect(hdc, brush, px, py, 0.58f, 0.48f, 0.66f, 0.56f);
+        DeleteObject(brush);
+        return;
+    }
+
     case TILE_PLAYER_START:
     case TILE_ENEMY_START:
     case TILE_EMPTY:
