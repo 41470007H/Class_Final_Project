@@ -5,9 +5,14 @@
 #include <string.h>
 #include <stdio.h>
 
+/* 主角碰撞盒每邊縮進像素：碰撞盒略小於圖塊，預留通道容錯，
+ * 避免通過 1 格寬出入口／窄通道時因微小偏移卡牆（代價：貼牆時視覺輕微重疊）。 */
+#define PLAYER_HITBOX_INSET 4.0f
+
 /* =====================================================================
  * 核心遊戲邏輯（佔位版本）
- * - 主角以「佔位方塊」呈現，可四向移動、與牆碰撞。
+ * - 主角以吃豆人造型繪製（render_player），可四向移動、與牆碰撞。
+ * - 怪獸以 Ghost 造型繪製（render_enemy），目前為佔位靜止狀態。
  * - 吃到 K（鑰匙）即過關；五關全破進入 VICTORY。
  * - player-system / enemy-system 團隊接手後可替換主角與怪獸邏輯。
  * ===================================================================== */
@@ -46,15 +51,21 @@ static void game_load_level(GameState *game, int index)
     game->current_level = index;
     item_reset(&game->effect);
 
-    /* 尋找主角起點 P */
+    /* 尋找主角起點 P 與怪獸起點 E */
     game->player_x = TILE_SIZE;
     game->player_y = TILE_SIZE;
     game->player_dir = -1;
+    game->enemy_x = TILE_SIZE;
+    game->enemy_y = TILE_SIZE;
     for (r = 0; r < game->level.rows; r++) {
         for (c = 0; c < game->level.cols; c++) {
             if (game->level.tiles[r][c] == TILE_PLAYER_START) {
                 game->player_x = (float)(c * TILE_SIZE);
                 game->player_y = (float)(r * TILE_SIZE);
+                game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+            } else if (game->level.tiles[r][c] == TILE_ENEMY_START) {
+                game->enemy_x = (float)(c * TILE_SIZE);
+                game->enemy_y = (float)(r * TILE_SIZE);
                 game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
             }
         }
@@ -108,13 +119,22 @@ void game_update(GameState *game, float dt)
     else if (dy > 0) game->player_dir = 1;
     else if (dy < 0) game->player_dir = 0;
 
-    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行 */
-    nx = game->player_x + dx * speed * dt;
-    ny = game->player_y + dy * speed * dt;
-    if (!rect_hits_wall(&game->level, nx, game->player_y, (float)TILE_SIZE))
-        game->player_x = nx;
-    if (!rect_hits_wall(&game->level, game->player_x, ny, (float)TILE_SIZE))
-        game->player_y = ny;
+    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行。
+     * 碰撞盒使用「縮進後」的矩形（每邊內縮 PLAYER_HITBOX_INSET），
+     * 讓主角在 1 格寬通道／出入口保有容錯，不會因微小偏移卡牆。 */
+    {
+        float hit_size = (float)TILE_SIZE - 2.0f * PLAYER_HITBOX_INSET;
+        nx = game->player_x + dx * speed * dt;
+        ny = game->player_y + dy * speed * dt;
+        if (!rect_hits_wall(&game->level,
+                            nx + PLAYER_HITBOX_INSET,
+                            game->player_y + PLAYER_HITBOX_INSET, hit_size))
+            game->player_x = nx;
+        if (!rect_hits_wall(&game->level,
+                            game->player_x + PLAYER_HITBOX_INSET,
+                            ny + PLAYER_HITBOX_INSET, hit_size))
+            game->player_y = ny;
+    }
 
     /* 偵測主角目前所在圖塊 */
     pc = (int)((game->player_x + TILE_SIZE * 0.5f) / TILE_SIZE);
@@ -245,8 +265,11 @@ void game_render(GameState *game, HDC hdc)
 
     case SCENE_PLAYING:
         render_maze(hdc, &game->level);
-        /* 佔位主角：黃色方塊 */
-        render_block(hdc, game->player_x, game->player_y, (float)TILE_SIZE, RGB(255, 220, 0));
+        /* 主角：吃豆人造型（依移動方向張口） */
+        render_player(hdc, game->player_x, game->player_y, (float)TILE_SIZE,
+                      (int)game->player_dir);
+        /* 怪獸：Ghost 造型（佔位繪圖，無 AI 移動） */
+        render_enemy(hdc, game->enemy_x, game->enemy_y, (float)TILE_SIZE);
         draw_hud(hdc, game);
         break;
 

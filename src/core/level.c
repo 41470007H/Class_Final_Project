@@ -52,8 +52,8 @@ int level_load(LevelData *out, int level_index)
         }
     }
 
-    /* 驗證：每關恰好 1 把鑰匙、1 個主角起點、2 個怪獸起點 */
-    if (key_count != 1 || player_count != 1 || enemy_count != 2)
+    /* 驗證：每關恰好 1 把鑰匙、1 個主角起點、1 個怪獸起點 */
+    if (key_count != 1 || player_count != 1 || enemy_count != 1)
         return -1;
 
     return 0;
