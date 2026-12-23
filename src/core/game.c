@@ -2,34 +2,111 @@
 #include "render.h"
 #include "input.h"
 #include "config.h"
+#include "ui/ui.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 /* =====================================================================
- * 核心遊戲邏輯（佔位版本）
- * - 主角以「佔位方塊」呈現，可四向移動、與牆碰撞。
- * - 吃到 K（鑰匙）即過關；五關全破進入 VICTORY。
- * - player-system / enemy-system 團隊接手後可替換主角與怪獸邏輯。
+ * 核心遊戲邏輯
+ * - 主角邏輯已移入 src/player/（player_update / player_render）。
+ * - 怪獸邏輯已移入 src/enemies/（enemy_update / enemy_hits_player），
+ *   以 tile 座標移動；命中主角中心點所在圖塊即扣命並重開本關。
+ * - 兩段式過關：先吃 K（鑰匙）解鎖，再走到 D（目的地）才過關；
+ *   五關全破進入 VICTORY。
+ * - 怪物生成保護機制（移植自 origin/fix/enemy-spawn-safety）：
+ *   載入後延遲 3～5 秒才生成怪物，且生成位置須與玩家保持安全距離。
  * ===================================================================== */
 
-/* 判斷以像素座標 (x,y)、大小 size 的矩形是否撞上牆壁或越界 */
-static int rect_hits_wall(const LevelData *level, float x, float y, float size)
-{
-    int c0 = (int)(x / TILE_SIZE);
-    int r0 = (int)(y / TILE_SIZE);
-    int c1 = (int)((x + size - 1) / TILE_SIZE);
-    int r1 = (int)((y + size - 1) / TILE_SIZE);
-    int r, c;
+/* =====================================================================
+ * 怪物生成保護機制
+ * - 載入後不立即生成怪物，先等待 3～5 秒的隨機延遲，給予玩家準備時間。
+ * - 生成時優先使用設計生成點 'E'（保留關卡設計意圖）；若 'E' 與玩家
+ *   目前位置的距離不足 ENEMY_SAFE_SPAWN_DISTANCE，則隨機重選可行走
+ *   圖塊，直到符合安全距離為止。
+ * - 隨機重選超過 ENEMY_SPAWN_MAX_RETRIES 次時，退化為離玩家最遠的
+ *   可行走圖塊，確保小型關卡也能正常生成（不會無限迴圈）。
+ * ===================================================================== */
 
-    for (r = r0; r <= r1; r++) {
-        for (c = c0; c <= c1; c++) {
-            if (r < 0 || r >= level->rows || c < 0 || c >= level->cols)
-                return 1;
-            if (level->tiles[r][c] == TILE_WALL)
-                return 1;
+/* 圖塊是否可行走（與 enemy.c 的判定一致：非 TILE_WALL 皆可走） */
+static bool tile_walkable(const LevelData *level, int x, int y)
+{
+    if (level == NULL || x < 0 || y < 0 || y >= level->rows || x >= level->cols) {
+        return false;
+    }
+    return level->tiles[y][x] != TILE_WALL;
+}
+
+static int chebyshev_distance(int ax, int ay, int bx, int by)
+{
+    int dx = abs(ax - bx);
+    int dy = abs(ay - by);
+    return dx > dy ? dx : dy;
+}
+
+/* 隨機數種子：只初始化一次（生成延遲也用到 rand()，
+ * 時序早於 enemy.c 首次 enemy_spawn 的種子初始化） */
+static void ensure_seeded(void)
+{
+    static bool seeded = false;
+    if (!seeded) {
+        srand((unsigned)GetTickCount());
+        seeded = true;
+    }
+}
+
+/*
+ * 以安全位置生成怪物（玩家目前所在圖塊為 (ptx, pty)）：
+ * 1. 設計生成點 'E' 符合安全距離 → 直接生成（保留關卡設計）；
+ * 2. 否則隨機重選可行走圖塊，直到符合安全距離；
+ * 3. 隨機重選耗盡 → 退化為離玩家最遠的可行走圖塊。
+ */
+static void spawn_enemy_safely(GameState *game, int ptx, int pty)
+{
+    int i;
+
+    /* 1. 設計生成點已足夠安全 */
+    if (chebyshev_distance(game->enemy_start_x, game->enemy_start_y,
+                           ptx, pty) >= ENEMY_SAFE_SPAWN_DISTANCE) {
+        enemy_spawn(&game->enemy, game->enemy_start_x, game->enemy_start_y);
+        return;
+    }
+
+    /* 2. 隨機重選生成位置，直到符合安全距離 */
+    for (i = 0; i < ENEMY_SPAWN_MAX_RETRIES; i++) {
+        int rx = rand() % game->level.cols;
+        int ry = rand() % game->level.rows;
+        if (tile_walkable(&game->level, rx, ry) &&
+            chebyshev_distance(rx, ry, ptx, pty) >= ENEMY_SAFE_SPAWN_DISTANCE) {
+            enemy_spawn(&game->enemy, rx, ry);
+            return;
         }
     }
-    return 0;
+
+    /* 3. 後備：離玩家最遠的可行走圖塊（小型關卡保底） */
+    {
+        int best_x = -1, best_y = -1, best_dist = -1;
+        int r, c;
+        for (r = 0; r < game->level.rows; r++) {
+            for (c = 0; c < game->level.cols; c++) {
+                int dist;
+                if (!tile_walkable(&game->level, c, r)) {
+                    continue;
+                }
+                dist = chebyshev_distance(c, r, ptx, pty);
+                if (dist > best_dist) {
+                    best_dist = dist;
+                    best_x = c;
+                    best_y = r;
+                }
+            }
+        }
+        if (best_x >= 0) {
+            enemy_spawn(&game->enemy, best_x, best_y);
+        }
+        /* 'P' 與 'E' 皆為可行走圖塊，正常關卡必有結果；
+         * 若真的找不到任何可行走圖塊，則維持未生成狀態。 */
+    }
 }
 
 /* 載入指定關卡並把主角放到 P 起點 */
@@ -45,20 +122,44 @@ static void game_load_level(GameState *game, int index)
 
     game->current_level = index;
     item_reset(&game->effect);
+    game->key_collected = 0;
 
-    /* 尋找主角起點 P */
-    game->player_x = TILE_SIZE;
-    game->player_y = TILE_SIZE;
-    game->player_dir = -1;
-    for (r = 0; r < game->level.rows; r++) {
-        for (c = 0; c < game->level.cols; c++) {
-            if (game->level.tiles[r][c] == TILE_PLAYER_START) {
-                game->player_x = (float)(c * TILE_SIZE);
-                game->player_y = (float)(r * TILE_SIZE);
-                game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+    /* 主角起點：由 player_spawn 尋找 P 並轉為空地 */
+    player_spawn(&game->player, &game->level);
+
+    /* 怪物生成點：掃描設計生成點 'E'（起點標記轉為空地）並記錄座標；
+     * 實際生成延後到 game_update() 的生成倒數結束時執行（生成保護機制） */
+    {
+        int er = -1, ec = -1;
+        for (r = 0; r < game->level.rows; r++) {
+            for (c = 0; c < game->level.cols; c++) {
+                if (game->level.tiles[r][c] == TILE_ENEMY_START) {
+                    er = r;
+                    ec = c;
+                    game->level.tiles[r][c] = TILE_EMPTY; /* 起點標記轉為空地 */
+                }
             }
         }
+        game->enemy_start_x = ec; /* level_load 已保證恰有 1 個 E */
+        game->enemy_start_y = er;
     }
+
+    /* 生成延遲：隨機 3～5 秒，每次載入／重新開始都會重新計算，
+     * 給予玩家準備時間；倒數結束前怪物不會生成 */
+    ensure_seeded();
+    game->enemy.active = false;
+    game->enemy_spawned = 0;
+    game->spawn_timer =
+        ENEMY_SPAWN_DELAY_MIN_SECONDS +
+        (float)(rand() %
+                ((int)((ENEMY_SPAWN_DELAY_MAX_SECONDS -
+                        ENEMY_SPAWN_DELAY_MIN_SECONDS) * 100.0f) + 1)) /
+        100.0f;
+
+    /* 載入成功：進入 PLAYING 場景。
+     * 修正：原本此處未設定 scene，導致 game_start() 的
+     * 「if (scene != SCENE_MENU)」判斷恆為假，選單按 ENTER 無法開始遊戲。 */
+    game->scene = SCENE_PLAYING;
 }
 
 void game_init(GameState *game)
@@ -82,8 +183,7 @@ static void game_start(GameState *game)
 void game_update(GameState *game, float dt)
 {
     const InputState *in;
-    float speed, dx = 0.0f, dy = 0.0f, nx, ny;
-    int pc, pr;
+    TileType picked;
 
     if (game == NULL)
         return;
@@ -95,44 +195,49 @@ void game_update(GameState *game, float dt)
         return;
 
     in = input_get();
-    if (in->up)    dy -= 1.0f;
-    if (in->down)  dy += 1.0f;
-    if (in->left)  dx -= 1.0f;
-    if (in->right) dx += 1.0f;
 
-    speed = PLAYER_BASE_SPEED * item_speed_multiplier(&game->effect);
+    /* 主角移動、碰撞、拾取（+／- 道具由 player 內部呼叫 item_apply()） */
+    picked = player_update(&game->player, &game->level, in, &game->effect, dt);
 
-    /* 更新方向標記（供佔位繪圖與日後怪獸 AI 參考） */
-    if (dx > 0)      game->player_dir = 3;
-    else if (dx < 0) game->player_dir = 2;
-    else if (dy > 0) game->player_dir = 1;
-    else if (dy < 0) game->player_dir = 0;
+    /* 兩段式過關判定（場景切換屬 game 層職責）：
+     * - 吃到 K：只標記已解鎖，不切換場景。
+     * - 已解鎖後走到 D：過關或全破。 */
+    if (picked == TILE_KEY) {
+        game->key_collected = 1;
+    }
+    else if (picked == TILE_DESTINATION && game->key_collected) {
+        if (game->current_level + 1 >= level_count())
+            game->scene = SCENE_VICTORY;
+        else
+            game->scene = SCENE_LEVEL_CLEAR;
+    }
 
-    /* 軸向分離碰撞：先 X 後 Y，可沿牆滑行 */
-    nx = game->player_x + dx * speed * dt;
-    ny = game->player_y + dy * speed * dt;
-    if (!rect_hits_wall(&game->level, nx, game->player_y, (float)TILE_SIZE))
-        game->player_x = nx;
-    if (!rect_hits_wall(&game->level, game->player_x, ny, (float)TILE_SIZE))
-        game->player_y = ny;
+    /* 怪獸 AI 更新與命中判定（場景已於上方跳轉時不再更新） */
+    if (game->scene == SCENE_PLAYING) {
+        /* 主角中心點所在圖塊（與 player.c 的碰撞中心一致） */
+        int ptx = (int)((game->player.x + TILE_SIZE * 0.5f) / TILE_SIZE);
+        int pty = (int)((game->player.y + TILE_SIZE * 0.5f) / TILE_SIZE);
 
-    /* 偵測主角目前所在圖塊 */
-    pc = (int)((game->player_x + TILE_SIZE * 0.5f) / TILE_SIZE);
-    pr = (int)((game->player_y + TILE_SIZE * 0.5f) / TILE_SIZE);
-    if (pc >= 0 && pc < game->level.cols && pr >= 0 && pr < game->level.rows) {
-        TileType t = game->level.tiles[pr][pc];
-        if (t == TILE_KEY) {
-            game->level.tiles[pr][pc] = TILE_EMPTY;
-            if (game->current_level + 1 >= level_count())
-                game->scene = SCENE_VICTORY;
-            else
-                game->scene = SCENE_LEVEL_CLEAR;
-        } else if (t == TILE_SPEED_UP) {
-            item_apply(&game->effect, EFFECT_SPEED_UP, SPEED_UP_DURATION);
-            game->level.tiles[pr][pc] = TILE_EMPTY;
-        } else if (t == TILE_SPEED_DOWN) {
-            item_apply(&game->effect, EFFECT_SPEED_DOWN, SPEED_DOWN_DURATION);
-            game->level.tiles[pr][pc] = TILE_EMPTY;
+        /* 生成延遲倒數：等待 3～5 秒後才生成第一批怪物（生成保護機制）；
+         * 尚未生成時 enemy_update 內部會因 active=false 跳過 */
+        if (!game->enemy_spawned) {
+            game->spawn_timer -= dt;
+            if (game->spawn_timer <= 0.0f) {
+                spawn_enemy_safely(game, ptx, pty);
+                game->enemy_spawned = 1;
+            }
+        }
+
+        enemy_update(&game->enemy, &game->level, ptx, pty, dt);
+
+        if (enemy_hits_player(&game->enemy, ptx, pty)) {
+            game->lives--;
+            if (game->lives <= 0) {
+                game->scene = SCENE_GAME_OVER;
+            } else {
+                /* 被命中處置：重載本關（重置主角、怪獸、道具與 key_collected） */
+                game_load_level(game, game->current_level);
+            }
         }
     }
 }
@@ -168,60 +273,9 @@ void game_handle_key(GameState *game, int vk_code)
     }
 }
 
-/* --- 繪製 --- */
-
-static void draw_center_text(HDC hdc, const char *text, int y, COLORREF color)
-{
-    SIZE sz;
-    HFONT font = CreateFontA(28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             DEFAULT_QUALITY, DEFAULT_PITCH, "Consolas");
-    HFONT old = (HFONT)SelectObject(hdc, font);
-    int prev_bg = SetBkMode(hdc, TRANSPARENT);
-    COLORREF old_color = SetTextColor(hdc, color);
-
-    GetTextExtentPoint32A(hdc, text, (int)strlen(text), &sz);
-    TextOutA(hdc, (WINDOW_WIDTH - sz.cx) / 2, y, text, (int)strlen(text));
-
-    SetTextColor(hdc, old_color);
-    SetBkMode(hdc, prev_bg);
-    SelectObject(hdc, old);
-    DeleteObject(font);
-}
-
-static void draw_hud(HDC hdc, const GameState *game)
-{
-    char buf[128];
-    HFONT font = CreateFontA(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             DEFAULT_QUALITY, DEFAULT_PITCH, "Consolas");
-    HFONT old = (HFONT)SelectObject(hdc, font);
-    int prev_bg = SetBkMode(hdc, TRANSPARENT);
-    COLORREF old_color = SetTextColor(hdc, RGB(255, 255, 255));
-
-    /* HUD 底條 */
-    {
-        RECT hud = { 0, MAZE_ROWS * TILE_SIZE, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH b = CreateSolidBrush(RGB(20, 20, 20));
-        FillRect(hdc, &hud, b);
-        DeleteObject(b);
-    }
-
-    sprintf_s(buf, sizeof(buf), "Level %d / %d   Lives: %d",
-             game->current_level + 1, level_count(), game->lives);
-    TextOutA(hdc, 8, MAZE_ROWS * TILE_SIZE + 6, buf, (int)strlen(buf));
-
-    if (game->effect.type != EFFECT_NONE) {
-        const char *label = (game->effect.type == EFFECT_SPEED_UP) ? "SPEED UP" : "SPEED DOWN";
-        sprintf_s(buf, sizeof(buf), "%s  %.1fs", label, game->effect.remaining);
-        TextOutA(hdc, 8, MAZE_ROWS * TILE_SIZE + 26, buf, (int)strlen(buf));
-    }
-
-    SetTextColor(hdc, old_color);
-    SetBkMode(hdc, prev_bg);
-    SelectObject(hdc, old);
-    DeleteObject(font);
-}
+/* --- 繪製 ---
+ * 場景文字／HUD 繪製已移至 src/ui/（ui_draw_* 系列函式）；
+ * 此處只負責清背景、依場景呼叫 UI，並繪製迷宮與主角／怪獸。 */
 
 void game_render(GameState *game, HDC hdc)
 {
@@ -238,33 +292,33 @@ void game_render(GameState *game, HDC hdc)
 
     switch (game->scene) {
     case SCENE_MENU:
-        draw_center_text(hdc, "PACMAN MAZE", WINDOW_HEIGHT / 2 - 60, RGB(255, 215, 0));
-        draw_center_text(hdc, "Press ENTER to Start", WINDOW_HEIGHT / 2, RGB(255, 255, 255));
-        draw_center_text(hdc, "ESC to Quit", WINDOW_HEIGHT / 2 + 40, RGB(160, 160, 160));
+        ui_draw_menu(hdc);
         break;
 
     case SCENE_PLAYING:
         render_maze(hdc, &game->level);
-        /* 佔位主角：黃色方塊 */
-        render_block(hdc, game->player_x, game->player_y, (float)TILE_SIZE, RGB(255, 220, 0));
-        draw_hud(hdc, game);
+        /* 主角：吃豆人造型（邏輯與繪製見 src/player/） */
+        player_render(&game->player, hdc);
+        /* 怪獸：Ghost 造型（tile 座標轉像素，AI 邏輯見 src/enemies/）；
+         * 生成延遲期間（active=false）不繪製 */
+        if (game->enemy.active) {
+            render_enemy(hdc, (float)(game->enemy.x * TILE_SIZE),
+                         (float)(game->enemy.y * TILE_SIZE), (float)TILE_SIZE);
+        }
+        ui_draw_hud(hdc, game);
         break;
 
     case SCENE_LEVEL_CLEAR:
         render_maze(hdc, &game->level);
-        draw_center_text(hdc, "LEVEL CLEAR!", WINDOW_HEIGHT / 2 - 20, RGB(0, 255, 0));
-        draw_center_text(hdc, "Press ENTER for next level", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
+        ui_draw_level_clear(hdc);
         break;
 
     case SCENE_GAME_OVER:
-        draw_center_text(hdc, "GAME OVER", WINDOW_HEIGHT / 2 - 20, RGB(255, 0, 0));
-        draw_center_text(hdc, "Press ENTER to return", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
+        ui_draw_game_over(hdc);
         break;
 
     case SCENE_VICTORY:
-        draw_center_text(hdc, "YOU WIN!", WINDOW_HEIGHT / 2 - 20, RGB(255, 215, 0));
-        draw_center_text(hdc, "All 5 levels cleared", WINDOW_HEIGHT / 2 + 20, RGB(255, 255, 255));
-        draw_center_text(hdc, "Press ENTER to return", WINDOW_HEIGHT / 2 + 60, RGB(160, 160, 160));
+        ui_draw_victory(hdc);
         break;
     }
 }

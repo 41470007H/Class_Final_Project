@@ -11,11 +11,12 @@
  * 字元對照：
  *   #  牆壁
  *   .  空地（通道）
- *   K  鑰匙（過關目標，每關恰好 1 個）
+ *   K  鑰匙（解鎖目的地，每關恰好 1 個）
  *   +  加速道具
  *   -  減速道具
  *   P  主角起點（每關恰好 1 個）
- *   E  怪獸起點（每關恰好 2 個）
+ *   E  怪獸起點（每關恰好 1 個）
+ *   D  目的地（持鑰匙後抵達即過關，每關恰好 1 個）
  */
 extern const char *const *g_level_layouts[];
 extern const int g_level_layout_count;
